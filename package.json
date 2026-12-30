@@ -1,0 +1,12 @@
+{
+  "name": "smartstore-lk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SmartStore LK - POS and Inventory Management System",
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "server": "npm --prefix server start",
+    "seed:admin": "node server/create_admin_user.js"
+  }
+}
