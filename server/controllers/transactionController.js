@@ -89,8 +89,42 @@ const deleteTransaction = async (req, res) => {
   }
 };
 
+// Bulk Delete Transactions
+const bulkDeleteTransactions = async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: "No transaction IDs provided for deletion" });
+    }
+
+    const txToDelete = await Transaction.find({ _id: { $in: ids } });
+    if (txToDelete.length === 0) {
+      return res.status(404).json({ message: "No transactions found to delete" });
+    }
+
+    const deletedCount = txToDelete.length;
+    await Transaction.deleteMany({ _id: { $in: ids } });
+
+    const { logAudit } = require("../utils/auditLogger");
+    await logAudit({
+      req,
+      action: "delete",
+      entity: "Transaction",
+      description: `Bulk delete: ${deletedCount} transaction(s) deleted.`,
+    }).catch(err => console.error("Transaction bulk delete audit failed:", err));
+
+    res.status(200).json({
+      message: `${deletedCount} transaction(s) deleted successfully`,
+      deletedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getTransactions,
   addTransaction,
   deleteTransaction,
+  bulkDeleteTransactions,
 };

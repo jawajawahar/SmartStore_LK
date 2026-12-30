@@ -4,6 +4,7 @@ import DashboardLayout from "../../layouts/DashboardLayout";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
 
 const Returns = () => {
   const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
@@ -19,6 +20,8 @@ const Returns = () => {
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const itemsPerPage = 5; // Smaller size for sidebar layout
 
   // Fetch Returns History
@@ -156,6 +159,62 @@ const Returns = () => {
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentReturns = returns.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(returns.length / itemsPerPage);
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    currentReturns.length > 0 && currentReturns.every((r) => selectedIds.includes(r._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentReturns.some((r) => r._id === id)));
+    } else {
+      const ids = currentReturns.map((r) => r._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleDeleteReturn = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this return record?")) return;
+    try {
+      const token = localStorage.getItem("token");
+      await API.delete(`/returns/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      toast.success("Return record deleted successfully");
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      fetchReturns();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete return record");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected return record(s)?`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/returns/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} return record(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchReturns();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected returns");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
 
   useEffect(() => {
     setCurrentPage(1);
@@ -352,20 +411,64 @@ const Returns = () => {
         {/* Return History list */}
         <div className="xl:col-span-1">
           <div className="border border-border-color rounded-xl p-6 h-fit bg-bg-card shadow-sm">
-            <h2 className="text-lg font-bold text-text-main mb-4 tracking-tight flex items-center gap-2">
-              <FaUndo className="text-sm text-indigo-500 animate-pulse" />
-              Returns Registry
-            </h2>
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h2 className="text-lg font-bold text-text-main tracking-tight flex items-center gap-2">
+                <FaUndo className="text-sm text-indigo-500 animate-pulse" />
+                Returns Registry
+              </h2>
+              {hasModifySales && currentReturns.length > 0 && (
+                <label className="flex items-center gap-1.5 text-[10px] font-bold text-text-secondary cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allCurrentSelected}
+                    onChange={toggleSelectAll}
+                    className="h-3.5 w-3.5 rounded accent-indigo-600 cursor-pointer"
+                  />
+                  Select Page
+                </label>
+              )}
+            </div>
+
+            {hasModifySales && (
+              <BulkDeleteBar
+                selectedCount={selectedIds.length}
+                entityName="return"
+                onDelete={handleBulkDelete}
+                onClear={() => setSelectedIds([])}
+                isDeleting={isBulkDeleting}
+              />
+            )}
 
             <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
               {historyLoading ? (
                 <div className="text-center py-6 text-text-secondary text-xs">Loading return records...</div>
               ) : currentReturns.length > 0 ? (
                 currentReturns.map((ret) => (
-                  <div key={ret._id} className="p-4 border border-border-color rounded-xl space-y-3 text-xs bg-bg-main/40">
-                    <div className="flex justify-between items-center">
-                      <span className="font-bold text-indigo-500">ID: {ret._id.slice(-6).toUpperCase()}</span>
-                      <span className="text-text-secondary text-[10px]">{new Date(ret.createdAt).toLocaleDateString()}</span>
+                  <div key={ret._id} className={`p-4 border rounded-xl space-y-3 text-xs transition-colors ${selectedIds.includes(ret._id) ? "border-indigo-500/50 bg-indigo-500/5" : "border-border-color bg-bg-main/40"}`}>
+                    <div className="flex justify-between items-center gap-2">
+                      <div className="flex items-center gap-2">
+                        {hasModifySales && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(ret._id)}
+                            onChange={() => toggleSelect(ret._id)}
+                            className="h-3.5 w-3.5 rounded accent-indigo-600 cursor-pointer"
+                          />
+                        )}
+                        <span className="font-bold text-indigo-500">ID: {ret._id.slice(-6).toUpperCase()}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-text-secondary text-[10px]">{new Date(ret.createdAt).toLocaleDateString()}</span>
+                        {hasModifySales && (
+                          <button
+                            onClick={() => handleDeleteReturn(ret._id)}
+                            className="text-text-secondary hover:text-rose-500 p-1 rounded hover:bg-rose-500/10 transition-colors cursor-pointer"
+                            title="Delete Return"
+                          >
+                            <FaTrash className="text-[10px]" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div>

@@ -1,5 +1,5 @@
 const express = require("express");
-const { addDebt, getDebts, payDebt, deleteDebt, updateDebt } = require("../controllers/debtController");
+const { addDebt, getDebts, payDebt, deleteDebt, bulkDeleteDebts, updateDebt } = require("../controllers/debtController");
 
 const { protect, requireRoles } = require("../middleware/authMiddleware");
 
@@ -7,6 +7,8 @@ const router = express.Router();
 
 // Routes
 router.post("/", protect, requireRoles(["admin", "manager"]), addDebt);
+
+router.post("/bulk-delete", protect, requireRoles(["admin", "manager"]), bulkDeleteDebts);
 
 router.get("/", protect, requireRoles(["admin", "manager"]), getDebts);
 

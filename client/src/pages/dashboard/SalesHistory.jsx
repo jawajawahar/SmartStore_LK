@@ -8,21 +8,28 @@ import {
   FaClock,
   FaBoxOpen,
   FaQrcode,
+  FaTrash,
 } from "react-icons/fa";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import PrintableInvoice from "../../components/PrintableInvoice";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
 import QRCodeCanvas from "../../components/QRCodeCanvas";
 import ProductPassportModal from "../../components/ProductPassportModal";
 
 const SalesHistory = () => {
+  const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+  const canDelete = currentUser.role === "admin" || (currentUser.permissions && currentUser.permissions.includes("modify_sales"));
+
   const [sales, setSales] = useState([]);
   const [search, setSearch] = useState("");
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   // Product Passport States
   const [passportProduct, setPassportProduct] = useState(null);
@@ -93,6 +100,62 @@ const SalesHistory = () => {
   const currentSales = filteredSales.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(filteredSales.length / itemsPerPage);
 
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    currentSales.length > 0 && currentSales.every((s) => selectedIds.includes(s._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentSales.some((s) => s._id === id)));
+    } else {
+      const ids = currentSales.map((s) => s._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleDeleteSale = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this sale invoice? Linked transactions will also be removed.")) return;
+    try {
+      const token = localStorage.getItem("token");
+      await API.delete(`/sales/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      toast.success("Sale invoice deleted successfully");
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      fetchSales();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete sale invoice");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected sale invoice(s)? Linked transactions will also be removed.`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/sales/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} sale invoice(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchSales();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected sales");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   const getSalesHistoryInvoiceQrText = () => {
     if (!selectedInvoice) return "";
     const invoiceNo = selectedInvoice.sale._id ? selectedInvoice.sale._id.toString().slice(-6).toUpperCase() : "TEMP";
@@ -140,11 +203,31 @@ Status: Verified Purchase`;
       </div>
 
       {/* Table */}
+      {canDelete && (
+        <BulkDeleteBar
+          selectedCount={selectedIds.length}
+          entityName="sale"
+          onDelete={handleBulkDelete}
+          onClear={() => setSelectedIds([])}
+          isDeleting={isBulkDeleting}
+        />
+      )}
       <div className="bg-bg-card border border-border-color rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-bg-main/60 border-b border-border-color">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3.5 text-center">
+                    <input
+                      type="checkbox"
+                      checked={allCurrentSelected}
+                      onChange={toggleSelectAll}
+                      className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                      title="Select all on this page"
+                    />
+                  </th>
+                )}
                 <th className="text-left px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-text-secondary">Invoice ID</th>
                 <th className="text-left px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-text-secondary">Customer</th>
                 <th className="text-left px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-text-secondary">Total</th>
@@ -164,8 +247,18 @@ Status: Verified Purchase`;
                   return (
                     <tr
                       key={sale._id}
-                      className="hover:bg-bg-main/30 transition-colors"
+                      className={`hover:bg-bg-main/30 transition-colors ${selectedIds.includes(sale._id) ? "bg-indigo-500/5" : ""}`}
                     >
+                      {canDelete && (
+                        <td className="px-4 py-3.5 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(sale._id)}
+                            onChange={() => toggleSelect(sale._id)}
+                            className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                          />
+                        </td>
+                      )}
                       {/* Invoice */}
                       <td className="px-5 py-3.5 font-bold text-indigo-555 text-indigo-550 text-indigo-500 text-xs">
                         INV-{actualIndex + 1}
@@ -208,18 +301,30 @@ Status: Verified Purchase`;
 
                     {/* Action */}
                     <td className="px-5 py-3.5 text-xs">
-                      <button
-                        onClick={() => fetchInvoiceDetails(sale._id)}
-                        className="w-8 h-8 rounded-lg bg-indigo-500/10 hover:bg-indigo-650 hover:bg-indigo-600 text-indigo-500 hover:text-white flex items-center justify-center transition-all duration-150 cursor-pointer"
-                      >
-                        <FaEye className="text-xs" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => fetchInvoiceDetails(sale._id)}
+                          className="w-8 h-8 rounded-lg bg-indigo-500/10 hover:bg-indigo-600 text-indigo-500 hover:text-white flex items-center justify-center transition-all duration-150 cursor-pointer"
+                          title="View Invoice"
+                        >
+                          <FaEye className="text-xs" />
+                        </button>
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDeleteSale(sale._id)}
+                            className="w-8 h-8 rounded-lg bg-rose-500/10 hover:bg-rose-600 text-rose-500 hover:text-white flex items-center justify-center transition-all duration-150 cursor-pointer"
+                            title="Delete Invoice"
+                          >
+                            <FaTrash className="text-xs" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )})
               ) : (
                 <tr>
-                  <td colSpan="9" className="text-center py-8 text-text-secondary text-xs">No invoice records matched search query.</td>
+                  <td colSpan={canDelete ? 10 : 9} className="text-center py-8 text-text-secondary text-xs">No invoice records matched search query.</td>
                 </tr>
               )}
             </tbody>

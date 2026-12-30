@@ -278,10 +278,59 @@ const updateDebt = async (req, res) => {
   }
 };
 
+// Bulk Delete Debts
+const bulkDeleteDebts = async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: "No debt IDs provided for deletion" });
+    }
+
+    const debtsToDelete = await Debt.find({ _id: { $in: ids } });
+    if (debtsToDelete.length === 0) {
+      return res.status(404).json({ message: "No debt records found to delete" });
+    }
+
+    // Restore customer debt balance for each customer
+    const customerAdjustments = {};
+    for (const d of debtsToDelete) {
+      if (d.customer && d.remainingAmount > 0) {
+        const key = d.customer.toString();
+        customerAdjustments[key] = (customerAdjustments[key] || 0) + d.remainingAmount;
+      }
+    }
+
+    for (const [customerId, amount] of Object.entries(customerAdjustments)) {
+      await Customer.findByIdAndUpdate(customerId, {
+        $inc: { currentDebt: -amount },
+      });
+    }
+
+    const deletedCount = debtsToDelete.length;
+    await Debt.deleteMany({ _id: { $in: ids } });
+
+    const { logAudit } = require("../utils/auditLogger");
+    await logAudit({
+      req,
+      action: "delete",
+      entity: "Debt",
+      description: `Bulk delete: ${deletedCount} debt record(s) deleted.`,
+    }).catch(err => console.error("Debt bulk delete audit failed:", err));
+
+    res.status(200).json({
+      message: `${deletedCount} debt record(s) deleted successfully`,
+      deletedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   addDebt,
   getDebts,
   payDebt,
   deleteDebt,
+  bulkDeleteDebts,
   updateDebt,
 };

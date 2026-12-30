@@ -4,6 +4,7 @@ import DashboardLayout from "../../layouts/DashboardLayout";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
 
 const SupplierPayables = () => {
   const [suppliers, setSuppliers] = useState([]);
@@ -26,6 +27,8 @@ const SupplierPayables = () => {
   const [filter, setFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const itemsPerPage = 10;
 
   // Fetch Suppliers
@@ -186,6 +189,47 @@ const SupplierPayables = () => {
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentPayables = filteredPayables.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(filteredPayables.length / itemsPerPage);
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    currentPayables.length > 0 && currentPayables.every((p) => selectedIds.includes(p._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentPayables.some((p) => p._id === id)));
+    } else {
+      const ids = currentPayables.map((p) => p._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected payable record(s)?`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/supplier-payables/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} payable record(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchPayables();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected payables");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
 
   return (
     <DashboardLayout>
@@ -355,11 +399,27 @@ const SupplierPayables = () => {
       </div>
 
       {/* Payable Table */}
+      <BulkDeleteBar
+        selectedCount={selectedIds.length}
+        entityName="payable"
+        onDelete={handleBulkDelete}
+        onClear={() => setSelectedIds([])}
+        isDeleting={isBulkDeleting}
+      />
       <div className="border border-border-color bg-bg-card rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-bg-main border-b border-border-color">
               <tr>
+                <th className="w-10 px-4 py-3.5 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allCurrentSelected}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                    title="Select all on this page"
+                  />
+                </th>
                 {["Supplier", "Description", "Total", "Paid", "Remaining", "Status", "Action"].map((th) => (
                   <th key={th} className="text-left px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-text-secondary">
                     {th}
@@ -371,7 +431,15 @@ const SupplierPayables = () => {
             <tbody className="divide-y divide-border-color">
               {currentPayables.length > 0 ? (
                 currentPayables.map((payable) => (
-                  <tr key={payable._id} className="hover:bg-bg-main/50 transition-colors">
+                  <tr key={payable._id} className={`hover:bg-bg-main/50 transition-colors ${selectedIds.includes(payable._id) ? "bg-indigo-500/5" : ""}`}>
+                    <td className="px-4 py-3.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(payable._id)}
+                        onChange={() => toggleSelect(payable._id)}
+                        className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                      />
+                    </td>
                     <td className="px-5 py-3.5 font-semibold text-text-main text-sm">{payable.supplier?.name}</td>
                     <td className="px-5 py-3.5 text-text-secondary text-sm max-w-[160px] truncate">{payable.description}</td>
                     <td className="px-5 py-3.5 text-text-main text-sm font-medium">Rs. {Number(payable.totalAmount).toLocaleString()}</td>
@@ -426,7 +494,7 @@ const SupplierPayables = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center py-10 text-text-secondary text-sm">
+                  <td colSpan="8" className="text-center py-10 text-text-secondary text-sm">
                     No matching payable records found.
                   </td>
                 </tr>

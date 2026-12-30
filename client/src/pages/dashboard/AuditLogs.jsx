@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
-import { FaShieldAlt, FaTimes, FaUser, FaClock, FaDesktop, FaGlobe, FaSearch, FaFilter, FaInfoCircle } from "react-icons/fa";
+import { FaShieldAlt, FaTimes, FaUser, FaClock, FaDesktop, FaGlobe, FaSearch, FaFilter, FaInfoCircle, FaTrash } from "react-icons/fa";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 import { motion, AnimatePresence } from "framer-motion";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
 
 const AuditLogs = () => {
+  const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+  const isAdmin = currentUser.role === "admin";
+
   const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedLog, setSelectedLog] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   // Filter states
   const [searchQuery, setSearchQuery] = useState("");
@@ -100,6 +106,65 @@ const AuditLogs = () => {
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, filterAction, filterEntity, filterUser]);
+
+  const toggleSelect = (id, e) => {
+    e.stopPropagation();
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    paginatedLogs.length > 0 && paginatedLogs.every((l) => selectedIds.includes(l._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !paginatedLogs.some((l) => l._id === id)));
+    } else {
+      const ids = paginatedLogs.map((l) => l._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleDeleteLog = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm("Are you sure you want to delete this audit log entry?")) return;
+    try {
+      const token = localStorage.getItem("token");
+      await API.delete(`/audit-logs/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      toast.success("Audit log deleted");
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      if (selectedLog?._id === id) setSelectedLog(null);
+      fetchAuditLogs();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete audit log");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to permanently delete ${selectedIds.length} selected audit log(s)?`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/audit-logs/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} audit log(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchAuditLogs();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected audit logs");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
 
   // Truncate description for table view
   const truncate = (str, len = 60) => {
@@ -315,7 +380,29 @@ const AuditLogs = () => {
       </div>
 
       {/* Main Table */}
+      {isAdmin && (
+        <BulkDeleteBar
+          selectedCount={selectedIds.length}
+          entityName="audit log"
+          onDelete={handleBulkDelete}
+          onClear={() => setSelectedIds([])}
+          isDeleting={isBulkDeleting}
+        />
+      )}
       <div className="bg-bg-card border border-border-color rounded-2xl shadow-sm overflow-hidden">
+        {isAdmin && paginatedLogs.length > 0 && !loading && (
+          <div className="flex items-center justify-between px-5 py-2.5 border-b border-border-color/40 bg-bg-main/40">
+            <label className="flex items-center gap-2 text-[11px] font-semibold text-text-secondary cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allCurrentSelected}
+                onChange={toggleSelectAll}
+                className="h-4 w-4 rounded accent-indigo-600 cursor-pointer"
+              />
+              Select all {paginatedLogs.length} log(s) on this page
+            </label>
+          </div>
+        )}
         {loading ? (
           <div className="p-6 space-y-3">
             {[...Array(6)].map((_, i) => (
@@ -340,8 +427,20 @@ const AuditLogs = () => {
               <div
                 key={log._id}
                 onClick={() => setSelectedLog(log)}
-                className="flex items-start gap-3 px-5 py-3.5 hover:bg-indigo-500/[0.03] cursor-pointer transition-all group"
+                className={`flex items-start gap-3 px-5 py-3.5 hover:bg-indigo-500/[0.03] cursor-pointer transition-all group ${selectedIds.includes(log._id) ? "bg-indigo-500/5" : ""}`}
               >
+                {/* Checkbox (Admin only) */}
+                {isAdmin && (
+                  <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(log._id)}
+                      onChange={(e) => toggleSelect(log._id, e)}
+                      className="h-4 w-4 rounded accent-indigo-600 cursor-pointer"
+                    />
+                  </div>
+                )}
+
                 {/* Action Dot */}
                 <div className="mt-1 shrink-0">
                   <div className={`w-2.5 h-2.5 rounded-full ${getActionDot(log.action)} ring-4 ring-bg-card`} />
@@ -376,9 +475,20 @@ const AuditLogs = () => {
                   </div>
                 </div>
 
-                {/* Click Hint */}
-                <div className="shrink-0 self-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  <FaInfoCircle className="text-indigo-500/40 text-sm" />
+                {/* Click Hint & Admin Delete */}
+                <div className="shrink-0 self-center flex items-center gap-2">
+                  {isAdmin && (
+                    <button
+                      onClick={(e) => handleDeleteLog(log._id, e)}
+                      className="p-1.5 rounded-lg text-text-secondary hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      title="Delete Audit Log"
+                    >
+                      <FaTrash className="text-[11px]" />
+                    </button>
+                  )}
+                  <div className="opacity-0 group-hover:opacity-100 transition-opacity">
+                    <FaInfoCircle className="text-indigo-500/40 text-sm" />
+                  </div>
                 </div>
               </div>
             ))}

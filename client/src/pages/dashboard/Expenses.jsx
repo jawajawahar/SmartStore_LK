@@ -4,6 +4,7 @@ import DashboardLayout from "../../layouts/DashboardLayout";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
 
 const Expenses = () => {
   const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
@@ -15,6 +16,8 @@ const Expenses = () => {
   const [loading, setLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const itemsPerPage = 10;
 
   const [formData, setFormData] = useState({
@@ -134,6 +137,47 @@ const Expenses = () => {
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentExpenses = filteredExpenses.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(filteredExpenses.length / itemsPerPage);
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    currentExpenses.length > 0 && currentExpenses.every((exp) => selectedIds.includes(exp._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentExpenses.some((exp) => exp._id === id)));
+    } else {
+      const ids = currentExpenses.map((exp) => exp._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected expense(s)? Associated transaction logs will also be removed.`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/expenses/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} expense(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchExpenses();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected expenses");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
 
   // Calculate totals
   const totalExpense = expenses.reduce((sum, exp) => sum + exp.amount, 0);
@@ -326,6 +370,15 @@ const Expenses = () => {
           </div>
 
           {/* Table list */}
+          {hasModifySales && (
+            <BulkDeleteBar
+              selectedCount={selectedIds.length}
+              entityName="expense"
+              onDelete={handleBulkDelete}
+              onClear={() => setSelectedIds([])}
+              isDeleting={isBulkDeleting}
+            />
+          )}
           <div className="border border-border-color rounded-xl overflow-hidden bg-bg-card shadow-sm">
             {/* Filters */}
             <div className="p-4 border-b border-border-color flex flex-col sm:flex-row gap-3">
@@ -353,6 +406,17 @@ const Expenses = () => {
               <table className="w-full">
                 <thead className="bg-bg-main/60 border-b border-border-color">
                   <tr>
+                    {hasModifySales && (
+                      <th className="w-10 px-4 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={allCurrentSelected}
+                          onChange={toggleSelectAll}
+                          className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                          title="Select all on this page"
+                        />
+                      </th>
+                    )}
                     <th className="text-left px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-secondary">Date</th>
                     <th className="text-left px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-secondary">Category</th>
                     <th className="text-left px-5 py-3 text-xs font-bold uppercase tracking-wider text-text-secondary">Description</th>
@@ -368,11 +432,21 @@ const Expenses = () => {
                 <tbody className="divide-y divide-border-color/60">
                   {loading ? (
                     <tr>
-                      <td colSpan={hasModifySales ? 7 : 6} className="text-center py-6 text-text-secondary text-xs">Loading expenses...</td>
+                      <td colSpan={hasModifySales ? 8 : 6} className="text-center py-6 text-text-secondary text-xs">Loading expenses...</td>
                     </tr>
                   ) : currentExpenses.length > 0 ? (
                     currentExpenses.map((exp) => (
-                      <tr key={exp._id} className="hover:bg-bg-main/30 transition-colors">
+                      <tr key={exp._id} className={`hover:bg-bg-main/30 transition-colors ${selectedIds.includes(exp._id) ? "bg-indigo-500/5" : ""}`}>
+                        {hasModifySales && (
+                          <td className="px-4 py-3 text-center">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(exp._id)}
+                              onChange={() => toggleSelect(exp._id)}
+                              className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                            />
+                          </td>
+                        )}
                         <td className="px-5 py-3 text-text-secondary text-xs">
                           {new Date(exp.date).toLocaleDateString()}
                         </td>
@@ -415,7 +489,7 @@ const Expenses = () => {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={hasModifySales ? 7 : 6} className="text-center py-8 text-text-secondary text-xs">No expenses found.</td>
+                      <td colSpan={hasModifySales ? 8 : 6} className="text-center py-8 text-text-secondary text-xs">No expenses found.</td>
                     </tr>
                   )}
                 </tbody>

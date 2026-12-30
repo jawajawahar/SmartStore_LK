@@ -235,8 +235,70 @@ const getSaleById = async (req, res) => {
   }
 };
 
+// Delete Single Sale
+const deleteSale = async (req, res) => {
+  try {
+    const sale = await Sale.findById(req.params.id);
+    if (!sale) {
+      return res.status(404).json({ message: "Sale not found" });
+    }
+
+    await Transaction.deleteMany({ sale: sale._id });
+    await sale.deleteOne();
+
+    const { logAudit } = require("../utils/auditLogger");
+    await logAudit({
+      req,
+      action: "delete",
+      entity: "Sale",
+      entityId: req.params.id,
+      description: `Sale #${req.params.id.toString().slice(-6)} deleted (Net: Rs.${(sale.netAmount || sale.totalAmount || 0).toLocaleString()}).`,
+    }).catch(err => console.error("Sale delete audit failed:", err));
+
+    res.status(200).json({ message: "Sale deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Bulk Delete Sales
+const bulkDeleteSales = async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: "No sale IDs provided for deletion" });
+    }
+
+    const salesToDelete = await Sale.find({ _id: { $in: ids } });
+    if (salesToDelete.length === 0) {
+      return res.status(404).json({ message: "No sales found to delete" });
+    }
+
+    const deletedCount = salesToDelete.length;
+    await Transaction.deleteMany({ sale: { $in: ids } });
+    await Sale.deleteMany({ _id: { $in: ids } });
+
+    const { logAudit } = require("../utils/auditLogger");
+    await logAudit({
+      req,
+      action: "delete",
+      entity: "Sale",
+      description: `Bulk delete: ${deletedCount} sale record(s) deleted.`,
+    }).catch(err => console.error("Sale bulk delete audit failed:", err));
+
+    res.status(200).json({
+      message: `${deletedCount} sale record(s) deleted successfully`,
+      deletedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   createSale,
   getSales,
   getSaleById,
+  deleteSale,
+  bulkDeleteSales,
 };

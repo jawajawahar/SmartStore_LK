@@ -21,6 +21,48 @@ const getAuditLogs = async (req, res) => {
   }
 };
 
+// @desc    Delete a single audit log (admin only)
+// @route   DELETE /api/audit-logs/:id
+// @access  Private (admin)
+const deleteAuditLog = async (req, res) => {
+  try {
+    const log = await AuditLog.findById(req.params.id);
+    if (!log) {
+      return res.status(404).json({ message: "Audit log not found" });
+    }
+    await log.deleteOne();
+    res.status(200).json({ message: "Audit log deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Bulk delete audit logs (admin only)
+// @route   POST /api/audit-logs/bulk-delete
+// @access  Private (admin)
+const bulkDeleteAuditLogs = async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: "No audit log IDs provided for deletion" });
+    }
+
+    const result = await AuditLog.deleteMany({ _id: { $in: ids } });
+    if (result.deletedCount === 0) {
+      return res.status(404).json({ message: "No audit logs found to delete" });
+    }
+
+    res.status(200).json({
+      message: `${result.deletedCount} audit log(s) deleted successfully`,
+      deletedCount: result.deletedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getAuditLogs,
+  deleteAuditLog,
+  bulkDeleteAuditLogs,
 };

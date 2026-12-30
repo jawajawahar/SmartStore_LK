@@ -224,7 +224,70 @@ const getHtmlTemplate = ({ success, poNumber, title, description }) => {
   `;
 };
 
+// @desc    Delete a single purchase order
+// @route   DELETE /api/purchase-orders/:id
+// @access  Private (admin/manager)
+const deletePurchaseOrder = async (req, res) => {
+  try {
+    const po = await PurchaseOrder.findById(req.params.id);
+    if (!po) {
+      return res.status(404).json({ message: "Purchase order not found" });
+    }
+
+    const poRef = `PO-${po._id.toString().slice(-6).toUpperCase()}`;
+    await po.deleteOne();
+
+    await logAudit({
+      req,
+      action: "delete",
+      entity: "PurchaseOrder",
+      entityId: req.params.id,
+      description: `Purchase Order #${poRef} (${po.productName || "Unknown"}) deleted.`,
+    }).catch(err => console.error("PO delete audit failed:", err));
+
+    res.status(200).json({ message: "Purchase order deleted successfully" });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// @desc    Bulk delete purchase orders
+// @route   POST /api/purchase-orders/bulk-delete
+// @access  Private (admin/manager)
+const bulkDeletePurchaseOrders = async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: "No purchase order IDs provided for deletion" });
+    }
+
+    const posToDelete = await PurchaseOrder.find({ _id: { $in: ids } });
+    if (posToDelete.length === 0) {
+      return res.status(404).json({ message: "No purchase orders found to delete" });
+    }
+
+    const deletedCount = posToDelete.length;
+    await PurchaseOrder.deleteMany({ _id: { $in: ids } });
+
+    await logAudit({
+      req,
+      action: "delete",
+      entity: "PurchaseOrder",
+      description: `Bulk delete: ${deletedCount} purchase order(s) deleted.`,
+    }).catch(err => console.error("PO bulk delete audit failed:", err));
+
+    res.status(200).json({
+      message: `${deletedCount} purchase order(s) deleted successfully`,
+      deletedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   getPurchaseOrders,
   confirmPurchaseOrder,
+  deletePurchaseOrder,
+  bulkDeletePurchaseOrders,
 };

@@ -4,6 +4,7 @@ import DashboardLayout from "../../layouts/DashboardLayout";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
 
 const Debts = () => {
   const [customers, setCustomers] = useState([]);
@@ -22,6 +23,8 @@ const Debts = () => {
 
   const [paymentAmount, setPaymentAmount] = useState("");
   const [selectedDebt, setSelectedDebt] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   // Fetch Customers
   const fetchCustomers = async () => {
@@ -185,6 +188,47 @@ const Debts = () => {
   const currentDebts = debts.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(debts.length / itemsPerPage);
 
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    currentDebts.length > 0 && currentDebts.every((d) => selectedIds.includes(d._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentDebts.some((d) => d._id === id)));
+    } else {
+      const ids = currentDebts.map((d) => d._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected debt record(s)?`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/debts/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} debt record(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchDebts();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected debt records");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   useEffect(() => {
     setCurrentPage(1);
   }, [debts.length]);
@@ -316,11 +360,27 @@ const Debts = () => {
       )}
 
       {/* Debt Table */}
+      <BulkDeleteBar
+        selectedCount={selectedIds.length}
+        entityName="debt record"
+        onDelete={handleBulkDelete}
+        onClear={() => setSelectedIds([])}
+        isDeleting={isBulkDeleting}
+      />
       <div className="bg-bg-card border border-border-color rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-bg-main/60 border-b border-border-color">
               <tr>
+                <th className="w-10 px-4 py-3.5 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allCurrentSelected}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                    title="Select all on this page"
+                  />
+                </th>
                 <th className="text-left px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-text-secondary">Customer</th>
                 <th className="text-left px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-text-secondary">Description</th>
                 <th className="text-left px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-text-secondary">Total</th>
@@ -336,8 +396,16 @@ const Debts = () => {
                 currentDebts.map((debt) => (
                   <tr
                     key={debt._id}
-                    className="hover:bg-bg-main/30 transition-colors"
+                    className={`hover:bg-bg-main/30 transition-colors ${selectedIds.includes(debt._id) ? "bg-indigo-500/5" : ""}`}
                   >
+                    <td className="px-4 py-3.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(debt._id)}
+                        onChange={() => toggleSelect(debt._id)}
+                        className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                      />
+                    </td>
                     <td className="px-5 py-3.5 font-bold text-text-main text-xs">{debt.customer?.name || "Deleted Customer"}</td>
                     <td className="px-5 py-3.5 text-text-secondary text-xs">{debt.description}</td>
                     <td className="px-5 py-3.5 text-text-main text-xs">Rs. {Number(debt.totalAmount).toLocaleString()}</td>
@@ -391,7 +459,7 @@ const Debts = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center py-8 text-text-secondary text-xs">No borrow records found.</td>
+                  <td colSpan="8" className="text-center py-8 text-text-secondary text-xs">No borrow records found.</td>
                 </tr>
               )}
             </tbody>

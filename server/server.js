@@ -18,7 +18,8 @@ const expenseRoutes = require("./routes/expenseRoutes");
 const returnRoutes = require("./routes/returnRoutes");
 const auditRoutes = require("./routes/auditRoutes");
 const purchaseOrderRoutes = require("./routes/purchaseOrderRoutes");
-dotenv.config();
+const adminRoutes = require("./routes/adminRoutes");
+dotenv.config({ path: path.resolve(__dirname, ".env") });
 
 const app = express();
 
@@ -47,6 +48,7 @@ app.use("/api/expenses", expenseRoutes);
 app.use("/api/returns", returnRoutes);
 app.use("/api/audit-logs", auditRoutes);
 app.use("/api/purchase-orders", purchaseOrderRoutes);
+app.use("/api/admin", adminRoutes);
 
 // MongoDB Connection
 mongoose

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FaUser, FaLock, FaEnvelope, FaPhone, FaSave, FaShieldAlt, FaUserPlus, FaChevronDown, FaChevronUp, FaEye, FaEyeSlash } from "react-icons/fa";
 import DashboardLayout from "../../layouts/DashboardLayout";
+import DatabaseDangerZone from "../../components/DatabaseDangerZone";
 import API from "../../services/api";
 import { toast } from "react-toastify";
 
@@ -403,6 +404,18 @@ const Settings = () => {
                 }`}
               >
                 Users & RBAC Settings
+              </button>
+            )}
+            {profileData.role === "admin" && (
+              <button
+                onClick={() => setActiveTab("danger")}
+                className={`pb-2.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 cursor-pointer whitespace-nowrap ${
+                  activeTab === "danger"
+                    ? "border-rose-500 text-rose-500"
+                    : "border-transparent text-rose-500/70 hover:text-rose-500"
+                }`}
+              >
+                Danger Zone
               </button>
             )}
           </div>
@@ -953,6 +966,10 @@ const Settings = () => {
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === "danger" && profileData.role === "admin" && (
+            <DatabaseDangerZone />
           )}
         </div>
       </div>

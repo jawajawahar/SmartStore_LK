@@ -5,6 +5,7 @@ const {
   paySupplier,
   updatePayable,
   deletePayable,
+  bulkDeletePayables,
 } = require("../controllers/supplierPayableController");
 
 const { protect, requireRoles } = require("../middleware/authMiddleware");
@@ -13,6 +14,8 @@ const router = express.Router();
 
 // Routes
 router.post("/", protect, requireRoles(["admin", "manager"]), addPayable);
+
+router.post("/bulk-delete", protect, requireRoles(["admin", "manager"]), bulkDeletePayables);
 
 router.get("/", protect, requireRoles(["admin", "manager"]), getPayables);
 

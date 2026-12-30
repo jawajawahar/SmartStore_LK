@@ -1,14 +1,21 @@
 import { useEffect, useState } from "react";
-import { FaArrowDown, FaArrowUp, FaSearch, FaFilter } from "react-icons/fa";
+import { FaArrowDown, FaArrowUp, FaSearch, FaFilter, FaTrash } from "react-icons/fa";
 import DashboardLayout from "../../layouts/DashboardLayout";
 import API from "../../services/api";
 import Pagination from "../../components/Pagination";
+import BulkDeleteBar from "../../components/BulkDeleteBar";
+import { toast } from "react-toastify";
 
 const Transactions = () => {
+  const currentUser = JSON.parse(localStorage.getItem("user") || "{}");
+  const canDelete = currentUser.role === "admin" || (currentUser.permissions && currentUser.permissions.includes("modify_sales"));
+
   const [transactions, setTransactions] = useState([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const itemsPerPage = 10;
 
   // Fetch Transactions
@@ -47,6 +54,62 @@ const Transactions = () => {
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentTransactions = filteredTransactions.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(filteredTransactions.length / itemsPerPage);
+
+  const toggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allCurrentSelected =
+    currentTransactions.length > 0 && currentTransactions.every((t) => selectedIds.includes(t._id));
+
+  const toggleSelectAll = () => {
+    if (allCurrentSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !currentTransactions.some((t) => t._id === id)));
+    } else {
+      const ids = currentTransactions.map((t) => t._id);
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this transaction?")) return;
+    try {
+      const token = localStorage.getItem("token");
+      await API.delete(`/transactions/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      toast.success("Transaction deleted");
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      fetchTransactions();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete transaction");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected transaction(s)?`)) {
+      return;
+    }
+    setIsBulkDeleting(true);
+    try {
+      const token = localStorage.getItem("token");
+      await API.post(
+        "/transactions/bulk-delete",
+        { ids: selectedIds },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`${selectedIds.length} transaction(s) deleted successfully`);
+      setSelectedIds([]);
+      fetchTransactions();
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to delete selected transactions");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
 
   // Totals
   const totalIncome = transactions
@@ -171,23 +234,58 @@ const Transactions = () => {
       </div>
 
       {/* Transactions Table */}
+      {canDelete && (
+        <BulkDeleteBar
+          selectedCount={selectedIds.length}
+          entityName="transaction"
+          onDelete={handleBulkDelete}
+          onClear={() => setSelectedIds([])}
+          isDeleting={isBulkDeleting}
+        />
+      )}
       <div className="border border-border-color bg-bg-card rounded-xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead className="bg-bg-main border-b border-border-color">
               <tr>
+                {canDelete && (
+                  <th className="w-10 px-4 py-3.5 text-center">
+                    <input
+                      type="checkbox"
+                      checked={allCurrentSelected}
+                      onChange={toggleSelectAll}
+                      className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                      title="Select all on this page"
+                    />
+                  </th>
+                )}
                 {["Type", "Person", "Description", "Amount", "Flow", "Payment", "Created By", "Date"].map((th) => (
                   <th key={th} className="text-left px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-text-secondary">
                     {th}
                   </th>
                 ))}
+                {canDelete && (
+                  <th className="text-right px-5 py-3.5 text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                    Action
+                  </th>
+                )}
               </tr>
             </thead>
 
             <tbody className="divide-y divide-border-color">
               {currentTransactions.length > 0 ? (
                 currentTransactions.map((transaction) => (
-                  <tr key={transaction._id} className="hover:bg-bg-main/50 transition-colors">
+                  <tr key={transaction._id} className={`hover:bg-bg-main/50 transition-colors ${selectedIds.includes(transaction._id) ? "bg-indigo-500/5" : ""}`}>
+                    {canDelete && (
+                      <td className="px-4 py-3.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(transaction._id)}
+                          onChange={() => toggleSelect(transaction._id)}
+                          className="h-4 w-4 cursor-pointer rounded accent-indigo-600"
+                        />
+                      </td>
+                    )}
                     {/* Type */}
                     <td className="px-5 py-3.5">
                       <span className="bg-indigo-500/10 text-indigo-500 border border-indigo-500/20 px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase">
@@ -243,11 +341,22 @@ const Transactions = () => {
                     <td className="px-5 py-3.5 text-text-secondary text-xs whitespace-nowrap">
                       {new Date(transaction.createdAt).toLocaleString()}
                     </td>
+                    {canDelete && (
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          onClick={() => handleDelete(transaction._id)}
+                          className="text-text-secondary hover:text-rose-500 transition-colors p-1.5 rounded-lg hover:bg-rose-500/10 cursor-pointer"
+                          title="Delete Transaction"
+                        >
+                          <FaTrash className="text-xs" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="8" className="text-center py-12 text-text-secondary text-sm">
+                  <td colSpan={canDelete ? 10 : 8} className="text-center py-12 text-text-secondary text-sm">
                     No transaction entries found matching your query.
                   </td>
                 </tr>
